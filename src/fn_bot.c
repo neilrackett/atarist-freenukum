@@ -38,6 +38,7 @@
 #include "fn_bot.h"
 #include "fn_object.h"
 #include "fn_environment.h"
+#include "fn_tileblit.h"
 
 /* --------------------------------------------------------------- */
 
@@ -139,26 +140,26 @@ void fn_bot_blit(fn_bot_t * bot, SDL_Surface * target)
       {
         tile = fn_environment_get_tile(env,
             ANIM_FOOTBOT + 2);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
 
         dstrect.x += FN_TILE_WIDTH * pixelsize;
 
         tile = fn_environment_get_tile(env,
             ANIM_FOOTBOT + 3);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
 
         dstrect.x -= FN_TILE_WIDTH * pixelsize;
         dstrect.y -= FN_TILE_HEIGHT * pixelsize;
 
         tile = fn_environment_get_tile(env,
             ANIM_FOOTBOT + 0);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
 
         dstrect.x += FN_TILE_WIDTH * pixelsize;
 
         tile = fn_environment_get_tile(env,
             ANIM_FOOTBOT + 1);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
       }
       /* TODO */
       break;
@@ -182,23 +183,23 @@ void fn_bot_blit(fn_bot_t * bot, SDL_Surface * target)
       {
         tile = fn_environment_get_tile(env,
             ANIM_CARBOT);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
         dstrect.x += FN_TILE_WIDTH * pixelsize;
         tile = fn_environment_get_tile(env,
             ANIM_CARBOT + 1);
-        SDL_BlitSurface(tile, NULL, target, &dstrect);
+        fn_tile_blit(tile, NULL, target, &dstrect);
       }
       break;
     case FN_BOT_TYPE_WALLCRAWLER_LEFT:
       tile = fn_environment_get_tile(env,
           ANIM_WALLCRAWLERBOT_LEFT);
-      SDL_BlitSurface(tile, NULL, target, &dstrect);
+      fn_tile_blit(tile, NULL, target, &dstrect);
       /* TODO */
       break;
     case FN_BOT_TYPE_WALLCRAWLER_RIGHT:
       tile = fn_environment_get_tile(env,
           ANIM_WALLCRAWLERBOT_RIGHT);
-      SDL_BlitSurface(tile, NULL, target, &dstrect);
+      fn_tile_blit(tile, NULL, target, &dstrect);
       /* TODO */
       break;
     case FN_BOT_TYPE_DRPROTON:

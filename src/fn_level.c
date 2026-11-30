@@ -933,29 +933,64 @@ void fn_level_set_solid(fn_level_t * lv, int x, int y, Uint8 solid)
 /* --------------------------------------------------------------- */
 
 #ifdef FN_ATARI_PROFILE
-extern volatile Uint32 fn_prof[12];
+extern volatile Uint32 fn_prof[32];
+#ifdef FN_BLIT_STATS
+extern unsigned long stdl_blit_calls, stdl_blit_shift, stdl_blit_merge,
+  stdl_blit_inline, stdl_blit_memcpy, stdl_blit_rows, stdl_blit_blitter;
+/* [20..25] the compose's blits, [26..31] the actors': calls, rows
+ * shifted, rows merged (masked or edged), rows copied whole, rows on
+ * the BLiTTER, all rows */
+static void fn_level_stats(int base, const unsigned long * before)
+{
+  fn_prof[base + 0] += stdl_blit_calls - before[0];
+  fn_prof[base + 1] += stdl_blit_shift - before[1];
+  fn_prof[base + 2] += stdl_blit_merge - before[2];
+  fn_prof[base + 3] += (stdl_blit_inline + stdl_blit_memcpy) - before[3];
+  fn_prof[base + 4] += stdl_blit_blitter - before[4];
+  fn_prof[base + 5] += stdl_blit_rows - before[5];
+}
+static void fn_level_stats_snap(unsigned long * s)
+{
+  s[0] = stdl_blit_calls;
+  s[1] = stdl_blit_shift;
+  s[2] = stdl_blit_merge;
+  s[3] = stdl_blit_inline + stdl_blit_memcpy;
+  s[4] = stdl_blit_blitter;
+  s[5] = stdl_blit_rows;
+}
+#endif
 #define FN_HZ200 (*(volatile Uint32 *)0x4baUL)
 #endif
 
-/* Does r overlap any of the collected dirty rects? Used to decide
- * whether a never-changing decoration actor must be redrawn. */
-static int fn_level_rect_dirty(const SDL_Rect * r,
-    const SDL_Rect * dirty, int num_dirty)
+/* Tile arithmetic without a divide. A 32-bit divide is a library
+ * call on the 68000 (__divsi3, __modsi3: several hundred cycles),
+ * and aligning the dirty rects alone made six of them a rect, which
+ * cost a plain ST milliseconds a frame. The tile is 16 pixels at a
+ * pixel size of 1, the only one an ST's screen fits, so that case
+ * shifts and masks; any other divides. The coordinates are never
+ * negative. */
+static __inline__ Sint32 fn_level_tile_of(Sint32 v, Uint16 tilesize)
 {
-  int i;
-  for (i = 0; i < num_dirty; i++) {
-    if (dirty[i].w != 0
-        && r->x < dirty[i].x + dirty[i].w
-        && r->x + r->w > dirty[i].x
-        && r->y < dirty[i].y + dirty[i].h
-        && r->y + r->h > dirty[i].y) {
-      return 1;
-    }
+  if (tilesize == 16) {
+    return v >> 4;
   }
-  return 0;
+  return v / tilesize;
 }
 
-/* Compose backdrop + static tiles for the cells under rect d.
+static __inline__ Sint32 fn_level_tile_floor(Sint32 v, Uint16 tilesize)
+{
+  if (tilesize == 16) {
+    return v & ~(Sint32)15;
+  }
+  return v - v % tilesize;
+}
+
+#ifdef FN_RENDER_CHECK
+/* The render check's reference compose (fn_level_check_base): the
+ * renderer's own compose before the cell grid, kept as a second,
+ * independent way to compose the window.
+ *
+ * Compose backdrop + static tiles for the cells under rect d.
  * Backdrop only gets painted where it can show through, and runs
  * of see-through cells are batched into one blit per row. With
  * skip_opaque set, cells whose tile is fully opaque are left
@@ -971,18 +1006,20 @@ static void fn_level_compose_cells(fn_level_t * lv,
     int skip_opaque)
 {
   int tx, ty;
-  int tx0, tx1;
+  int tx0, tx1, ty1;
   if (d.w == 0) {
     return;
   }
-  tx0 = d.x / tilesize;
-  tx1 = (d.x + d.w - 1) / tilesize;
+  tx0 = fn_level_tile_of(d.x, tilesize);
+  tx1 = fn_level_tile_of(d.x + d.w - 1, tilesize);
   if (tx1 >= FN_LEVEL_WIDTH) {
     tx1 = FN_LEVEL_WIDTH - 1;
   }
-  for (ty = d.y / tilesize;
-      ty <= (d.y + d.h - 1) / tilesize
-      && ty < FN_LEVEL_HEIGHT; ty++) {
+  ty1 = fn_level_tile_of(d.y + d.h - 1, tilesize);
+  if (ty1 >= FN_LEVEL_HEIGHT) {
+    ty1 = FN_LEVEL_HEIGHT - 1;
+  }
+  for (ty = fn_level_tile_of(d.y, tilesize); ty <= ty1; ty++) {
     int run_start = -1;
     for (tx = tx0; tx <= tx1 + 1; tx++) {
       SDL_Surface * tile = NULL;
@@ -1033,6 +1070,426 @@ static void fn_level_compose_cells(fn_level_t * lv,
   }
 }
 
+/* A diagnostic build (EXTRA_CFLAGS=-DFN_ATARI_PROFILE,-DFN_RENDER_CHECK
+ * or the like) that holds the incremental compose to a full one: once
+ * the base layer is composed, before any actor is drawn, the whole
+ * window is composed again into a surface of its own and the two are
+ * compared byte for byte over the window's pixels. In this build every
+ * actor's area is recomposed, the never-changing ones too, so the
+ * stripe holds nothing but the base layer at that point. Counts land
+ * in fn_prof: [13] frames that differed, [14] bytes that differed,
+ * [15] frames checked. */
+static SDL_Surface * fn_level_check_ref;
+
+static void fn_level_check_base(fn_level_t * lv,
+    fn_environment_t * env, SDL_Surface * backdrop1,
+    const SDL_Rect * win, Uint16 tilesize)
+{
+  SDL_Surface * stripe = lv->surface;
+  SDL_Surface * ref = fn_level_check_ref;
+  Sint32 phase = (win->x - lv->stripe_x) & 15;
+  Sint32 org_x = win->x - phase;
+  int groups = (int)((phase + win->w + 15) >> 4);
+  Uint32 bad = 0;
+  int y, i;
+
+  if (ref == NULL) {
+    ref = fn_environment_create_opaque_surface(env,
+        win->w + 32, win->h);
+    if (ref == NULL) {
+      return;
+    }
+    fn_level_check_ref = ref;
+  }
+  STDL_SetSurfaceOrigin(ref, org_x, win->y);
+  lv->surface = ref;
+  fn_level_compose_cells(lv, env, backdrop1, win, tilesize, *win, 0);
+  lv->surface = stripe;
+
+  for (y = 0; y < win->h; y++) {
+    const Uint8 * a = stripe->pixels
+      + (Uint32)(Uint16)(win->y - lv->stripe_y + y) * stripe->pitch
+      + (((win->x - lv->stripe_x) >> 4) << 3);
+    const Uint8 * b = ref->pixels + (Uint32)(Uint16)y * ref->pitch;
+    if (memcmp(a, b, (size_t)groups * 8) == 0) {
+      continue;
+    }
+    for (i = 0; i < groups * 8; i++) {
+      /* each plane word's high byte is its left 8 pixels: off a
+       * group at either end, only the window's half counts */
+      int lo = i & 1;
+      if (i < 8 && phase == 8 && !lo) {
+        continue;
+      }
+      if (i >= (groups - 1) * 8
+          && ((phase + win->w) & 15) == 8 && lo) {
+        continue;
+      }
+      if (a[i] != b[i]) {
+        bad++;
+      }
+    }
+  }
+  fn_prof[15]++;
+  if (bad != 0) {
+    fn_prof[13]++;
+    fn_prof[14] += bad;
+  }
+}
+#endif
+
+#ifdef FN_RENDER_CHECK
+/* The second half of the render check: once the frame is on the
+ * screen, the window there must be the stripe's window byte for byte,
+ * sprites and all, or a changed cell was not copied. [16] frames that
+ * differed, [17] bytes. */
+static void fn_level_check_screen(fn_level_t * lv,
+    SDL_Surface * target, const SDL_Rect * targetrect,
+    const SDL_Rect * win)
+{
+  SDL_Surface * stripe = lv->surface;
+  int groups = (int)((win->w + 15) >> 4);
+  Sint32 sph = (win->x - lv->stripe_x) & 15;
+  Uint32 bad = 0;
+  int y, i;
+
+  /* the screen's window is on its groups; the stripe's is on them or
+   * 8 pixels in, when each screen byte is the next stripe byte of its
+   * plane: a group's left 8 pixels the stripe group's right 8, its
+   * right 8 the next stripe group's left */
+  if ((targetrect->x & 15) != 0 || (sph != 0 && sph != 8)) {
+    return;
+  }
+  for (y = 0; y < win->h; y++) {
+    const Uint8 * a = stripe->pixels
+      + (Uint32)(Uint16)(win->y - lv->stripe_y + y) * stripe->pitch
+      + (((win->x - lv->stripe_x) >> 4) << 3);
+    const Uint8 * b = target->pixels
+      + (Uint32)(Uint16)(targetrect->y + y) * target->pitch
+      + ((targetrect->x >> 4) << 3);
+    if (sph == 0) {
+      if (memcmp(a, b, (size_t)groups * 8) == 0) {
+        continue;
+      }
+      for (i = 0; i < groups * 8; i++) {
+        if (a[i] != b[i]) {
+          bad++;
+        }
+      }
+    } else {
+      for (i = 0; i < groups * 8; i++) {
+        /* byte i: group i >> 3, plane (i & 7) >> 1, half i & 1 */
+        int g = i >> 3, pl = (i & 7) & ~1;
+        Uint8 want = (i & 1)
+          ? a[(g + 1) * 8 + pl]           /* right half: next's left */
+          : a[g * 8 + pl + 1];            /* left half: this right */
+        if (b[i] != want) {
+          bad++;
+        }
+      }
+    }
+  }
+  if (sph == 8) {
+    fn_prof[18]++;              /* frames checked off the tile grid */
+  }
+  if (bad != 0) {
+    fn_prof[16]++;
+    fn_prof[17] += bad;
+  }
+}
+#endif
+
+/* Whether the camera moved little enough since the last frame for
+ * the scroll path: what the stripe holds for the part of the window
+ * still in view is reused, which beyond two tiles a step is not
+ * worth the bookkeeping. */
+static int fn_level_scroll_fits(const fn_level_t * lv,
+    const SDL_Rect * win, Uint16 tilesize)
+{
+  Sint32 dx = win->x - lv->prev_sourcerect.x;
+  Sint32 dy = win->y - lv->prev_sourcerect.y;
+  Sint32 far = 2 * (Sint32)tilesize;
+  return dx >= -far && dx <= far && dy >= -far && dy <= far;
+}
+
+/* The stripe is about to be re-anchored with its top left corner at
+ * (nx, ny) in the level: move what the last frame composed for the
+ * part of the window that stays in view to where the new anchor
+ * puts it. That part lies inside the stripe under both anchors, and
+ * the two places are in one 16-pixel phase (both anchors are on the
+ * tile grid sideways), so it is a plain copy within one surface,
+ * made in whichever order the overlap needs. A step too far for the
+ * scroll path composes everything afresh instead. */
+static void fn_level_carry(fn_level_t * lv, const SDL_Rect * win,
+    Sint32 nx, Sint32 ny, Uint16 tilesize)
+{
+  const SDL_Rect * prev = &lv->prev_sourcerect;
+  Sint32 x0 = prev->x > win->x ? prev->x : win->x;
+  Sint32 y0 = prev->y > win->y ? prev->y : win->y;
+  Sint32 x1 = prev->x + prev->w;
+  Sint32 y1 = prev->y + prev->h;
+  SDL_Rect src, dst;
+
+  if (x1 > win->x + win->w) {
+    x1 = win->x + win->w;
+  }
+  if (y1 > win->y + win->h) {
+    y1 = win->y + win->h;
+  }
+  if (x1 <= x0 || y1 <= y0 || !fn_level_scroll_fits(lv, win, tilesize)) {
+    lv->prev_valid = 0;
+    return;
+  }
+  src.x = x0 - lv->stripe_x;
+  src.y = y0 - lv->stripe_y;
+  src.w = x1 - x0;
+  src.h = y1 - y0;
+  dst.x = x0 - nx;
+  dst.y = y0 - ny;
+  dst.w = src.w;
+  dst.h = src.h;
+#if defined(FN_ATARI_PROFILE) && !defined(FN_RENDER_CHECK)
+  Uint32 prof_c0 = FN_HZ200;
+#endif
+  STDL_SetSurfaceOrigin(lv->surface, 0, 0);
+  SDL_BlitSurface(lv->surface, &src, lv->surface, &dst);
+#ifdef FN_ATARI_PROFILE
+  fn_prof[12]++;
+#ifndef FN_RENDER_CHECK
+  fn_prof[13] += FN_HZ200 - prof_c0;
+  fn_prof[14] += (Uint32)src.h;
+#endif
+#endif
+}
+
+/* Which of the window's cells need composing this frame, and copying
+ * to the screen unless the whole window goes: a bit a column in a word
+ * a row. The window is FN_LEVELWINDOW_WIDTH tiles wide and
+ * FN_LEVELWINDOW_HEIGHT high, one more each way when the camera is off
+ * the tile grid. Rects marked into it are clipped to the window and
+ * rounded out to whole cells, so a cell is composed and copied once
+ * however many rects cover it, and none outside the window counts. */
+#define FN_LEVEL_GRID_COLS (FN_LEVELWINDOW_WIDTH + 1)
+#define FN_LEVEL_GRID_ROWS (FN_LEVELWINDOW_HEIGHT + 1)
+
+typedef struct fn_level_grid_t {
+  Sint32 tx0, ty0;                   /* tile of cell (0, 0) */
+  int cols, rows;
+  Uint16 row[FN_LEVEL_GRID_ROWS];
+} fn_level_grid_t;
+
+static void fn_level_grid_init(fn_level_grid_t * g,
+    const SDL_Rect * win, Uint16 tilesize, int all)
+{
+  int r;
+  g->tx0 = fn_level_tile_of(win->x, tilesize);
+  g->ty0 = fn_level_tile_of(win->y, tilesize);
+  g->cols = (int)(fn_level_tile_of(win->x + win->w - 1, tilesize)
+      - g->tx0 + 1);
+  g->rows = (int)(fn_level_tile_of(win->y + win->h - 1, tilesize)
+      - g->ty0 + 1);
+  for (r = 0; r < FN_LEVEL_GRID_ROWS; r++) {
+    g->row[r] = all && r < g->rows
+      ? (Uint16)((1UL << g->cols) - 1) : 0;
+  }
+}
+
+/* The cells under r inside the window, as a column mask and a row
+ * range; 0 when r misses the window */
+static Uint16 fn_level_grid_span(const fn_level_grid_t * g,
+    const SDL_Rect * r, const SDL_Rect * win, Uint16 tilesize,
+    int * r0, int * r1)
+{
+  Sint32 x0 = r->x, y0 = r->y;
+  Sint32 x1 = x0 + r->w, y1 = y0 + r->h;
+  int c0, c1;
+  if (x0 < win->x) x0 = win->x;
+  if (y0 < win->y) y0 = win->y;
+  if (x1 > win->x + win->w) x1 = win->x + win->w;
+  if (y1 > win->y + win->h) y1 = win->y + win->h;
+  if (x1 <= x0 || y1 <= y0) {
+    return 0;
+  }
+  c0 = (int)(fn_level_tile_of(x0, tilesize) - g->tx0);
+  c1 = (int)(fn_level_tile_of(x1 - 1, tilesize) - g->tx0);
+  *r0 = (int)(fn_level_tile_of(y0, tilesize) - g->ty0);
+  *r1 = (int)(fn_level_tile_of(y1 - 1, tilesize) - g->ty0);
+  return (Uint16)(((1UL << (c1 + 1)) - 1) & ~((1UL << c0) - 1));
+}
+
+static void fn_level_grid_mark(fn_level_grid_t * g, const SDL_Rect * r,
+    const SDL_Rect * win, Uint16 tilesize)
+{
+  int r0, r1;
+  Uint16 bits = fn_level_grid_span(g, r, win, tilesize, &r0, &r1);
+  if (bits != 0) {
+    for (; r0 <= r1; r0++) {
+      g->row[r0] |= bits;
+    }
+  }
+}
+
+/* r padded by a tile right and down: blits anchored at their top
+ * left can paint up to a tile beyond their position rect */
+static void fn_level_grid_mark_padded(fn_level_grid_t * g,
+    const SDL_Rect * r, const SDL_Rect * win, Uint16 tilesize)
+{
+  SDL_Rect pad = *r;
+  pad.w += tilesize;
+  pad.h += tilesize;
+  fn_level_grid_mark(g, &pad, win, tilesize);
+}
+
+/* Does r touch a marked cell? Decides whether a never-changing
+ * decoration actor must be redrawn. */
+static int fn_level_grid_touched(const fn_level_grid_t * g,
+    const SDL_Rect * r, const SDL_Rect * win, Uint16 tilesize)
+{
+  int r0, r1;
+  Uint16 bits = fn_level_grid_span(g, r, win, tilesize, &r0, &r1);
+  if (bits != 0) {
+    for (; r0 <= r1; r0++) {
+      if (g->row[r0] & bits) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+/* Compose backdrop and static tiles for the marked cells, and after a
+ * scroll for every cell the backdrop shows through as well: the
+ * stripe is anchored to the level and the backdrop to the window, so
+ * a camera move leaves fully opaque cells valid and no other.
+ * Backdrop is painted only where it can show through, and runs of
+ * see-through cells in a row are batched into one blit. */
+static void fn_level_grid_compose(fn_level_t * lv,
+    fn_environment_t * env, SDL_Surface * backdrop1,
+    const SDL_Rect * win, Uint16 tilesize,
+    const fn_level_grid_t * g, int scroll)
+{
+  int r, c;
+  for (r = 0; r < g->rows; r++) {
+    Uint16 need = g->row[r];
+    Sint32 ty = g->ty0 + r;
+    int run_start = -1;
+    if (need == 0 && !scroll) {
+      continue;
+    }
+    for (c = 0; c <= g->cols; c++) {
+      SDL_Surface * tile = NULL;
+      int opaque = 0;
+      int want = 0;
+      if (c < g->cols) {
+        Uint16 tilenr = fn_level_get_tile(lv, (int)(g->tx0 + c), (int)ty);
+        if (tilenr > 1 && tilenr < (48 * 8)) {
+          tile = fn_environment_get_tile(env, tilenr);
+          opaque = STDL_SurfaceIsOpaque(tile);
+        }
+        want = ((need >> c) & 1) || (scroll && !opaque);
+      }
+      /* backdrop shows through where there is no tile or the tile
+       * has transparent pixels */
+      if (want && !opaque && run_start < 0) {
+        run_start = c;
+      }
+      /* flush the pending backdrop run when the see-through stretch
+       * ends, or up to and including this cell when a transparent
+       * tile needs backdrop beneath it now */
+      if (run_start >= 0 && (!want || opaque || tile != NULL)) {
+        int run_end = (!want || opaque) ? c - 1 : c;
+        SDL_Rect bdst;
+        bdst.x = (Sint16)((g->tx0 + run_start) * tilesize);
+        bdst.y = (Sint16)(ty * tilesize);
+        bdst.w = (Uint16)((run_end + 1 - run_start) * tilesize);
+        bdst.h = tilesize;
+        if (backdrop1 != NULL) {
+          SDL_Rect bsrc;
+          bsrc.x = bdst.x - win->x;
+          bsrc.y = bdst.y - win->y;
+          bsrc.w = bdst.w;
+          bsrc.h = bdst.h;
+          SDL_BlitSurface(backdrop1, &bsrc, lv->surface, &bdst);
+        } else {
+          SDL_FillRect(lv->surface, &bdst, 0);
+        }
+        run_start = -1;
+      }
+      if (want && tile != NULL) {
+        SDL_Rect tr;
+        tr.x = (Sint16)((g->tx0 + c) * tilesize);
+        tr.y = (Sint16)(ty * tilesize);
+        tr.w = tilesize;
+        tr.h = tilesize;
+        SDL_BlitSurface(tile, NULL, lv->surface, &tr);
+      }
+    }
+  }
+}
+
+/* Copy the marked cells from the stripe to the screen, as few
+ * rectangles as a greedy merge finds: a run of cells in a row, grown
+ * down while the rows below have the same run marked. Each is rounded
+ * out to whole 16-pixel groups of the screen, which the window's own
+ * edges are on: with the camera half a tile off the tile grid the
+ * cells fall 8 pixels off the screen's groups, and a copy onto whole
+ * groups is one STDL can make in a single BLiTTER pass (shifted
+ * through its bounce buffer) rather than a plane at a time with the
+ * beam watching. Clamped to the window, so nothing touches the HUD. */
+static void fn_level_grid_present(fn_level_t * lv,
+    const fn_level_grid_t * g, const SDL_Rect * win,
+    SDL_Surface * target, const SDL_Rect * targetrect, Uint16 tilesize)
+{
+  Uint16 left[FN_LEVEL_GRID_ROWS];
+  int r, r1, c0, c1;
+  for (r = 0; r < g->rows; r++) {
+    left[r] = g->row[r];
+  }
+  for (r = 0; r < g->rows; r++) {
+    while (left[r] != 0) {
+      Uint16 bits;
+      SDL_Rect src, dst;
+      Sint32 x0, y0, x1, y1;
+      for (c0 = 0; !((left[r] >> c0) & 1); c0++) {
+      }
+      for (c1 = c0; c1 + 1 < g->cols && ((left[r] >> (c1 + 1)) & 1);
+          c1++) {
+      }
+      bits = (Uint16)(((1UL << (c1 + 1)) - 1) & ~((1UL << c0) - 1));
+      for (r1 = r; r1 + 1 < g->rows && (left[r1 + 1] & bits) == bits;
+          r1++) {
+      }
+      {
+        int k;
+        for (k = r; k <= r1; k++) {
+          left[k] &= (Uint16)~bits;
+        }
+      }
+      /* in screen pixels from the window's left edge, rounded out to
+       * the screen's groups */
+      x0 = (g->tx0 + c0) * tilesize - win->x + (targetrect->x & 15);
+      x1 = (g->tx0 + c1 + 1) * tilesize - win->x + (targetrect->x & 15);
+      x0 = (x0 & ~(Sint32)15) - (targetrect->x & 15) + win->x;
+      x1 = ((x1 + 15) & ~(Sint32)15) - (targetrect->x & 15) + win->x;
+      y0 = (g->ty0 + r) * tilesize;
+      y1 = (g->ty0 + r1 + 1) * tilesize;
+      if (x0 < win->x) x0 = win->x;
+      if (y0 < win->y) y0 = win->y;
+      if (x1 > win->x + win->w) x1 = win->x + win->w;
+      if (y1 > win->y + win->h) y1 = win->y + win->h;
+      src.x = (Sint16)x0;
+      src.y = (Sint16)y0;
+      src.w = (Uint16)(x1 - x0);
+      src.h = (Uint16)(y1 - y0);
+      dst.x = (Sint16)(targetrect->x + (x0 - win->x));
+      dst.y = (Sint16)(targetrect->y + (y0 - win->y));
+      dst.w = src.w;
+      dst.h = src.h;
+      SDL_BlitSurface(lv->surface, &src, target, &dst);
+    }
+  }
+}
+
 void fn_level_blit_to_surface(fn_level_t * lv,
     SDL_Surface * target,
     SDL_Rect * targetrect,
@@ -1046,15 +1503,17 @@ void fn_level_blit_to_surface(fn_level_t * lv,
   int y_end = FN_LEVEL_HEIGHT;
   fn_list_t * iter = NULL;
 
-  /* dirty rectangle bookkeeping: only the parts of the window that
-   * changed get recomposed and blitted. A camera move invalidates
-   * everything because the backdrop is anchored to the window. */
-#define FN_LEVEL_MAXDIRTY 64
-  SDL_Rect dirty[FN_LEVEL_MAXDIRTY];
-  int num_dirty = 0;
+  /* only the cells of the window that changed get recomposed and
+   * copied to the screen (fn_level_grid_t) */
+  fn_level_grid_t grid;
+  /* the actors near enough to draw this frame, in level order */
+#define FN_LEVEL_MAXDRAW 64
+  fn_actor_t * drawlist[FN_LEVEL_MAXDRAW];
+  int ndraw = 0;
+  int draw_walk = 0;          /* more than that: walk the list */
   int full_compose;
   int full_blit;
-  int hscroll = 0;
+  int scroll = 0;
   int i;
 
   fn_environment_t * env = fn_level_get_environment(lv);
@@ -1066,56 +1525,87 @@ void fn_level_blit_to_surface(fn_level_t * lv,
   if (sourcerect == NULL) {
     return;
   }
+#if defined(FN_ATARI_PROFILE) && !defined(FN_RENDER_CHECK)
+  Uint32 prof_e0 = FN_HZ200;
+#endif
 
-  /* Keep the stripe covering the camera window. A level-wide
-   * stripe has nowhere to move to, so this is a no-op there and
-   * the horizontal-scroll path below keeps working as it always
-   * has; a narrow one re-centres when the window reaches its edge,
-   * and everything composed in it is stale when it does. */
+  /* Keep the stripe covering the camera window. It is anchored to
+   * the level, not to the window, so what is composed in it stays
+   * valid while the camera moves, and it is re-anchored only when
+   * the window reaches one of its edges.
+   *
+   * Sideways, a stripe as wide as the level has nowhere to move to;
+   * a narrow one re-centres on the tile grid. Vertically it has
+   * (FN_LEVELWINDOW_HEIGHT + 4) tiles for the window's 10, and is
+   * placed with three quarters of the spare rows on the side the
+   * camera is moving towards, so a long fall or climb re-anchors
+   * every 48 pixels.
+   *
+   * A re-anchor carries what the last frame composed for the part
+   * of the window still in view to its new place in the stripe
+   * (fn_level_carry), so only what the scroll uncovers is composed
+   * again, as when the stripe stays put. */
   {
     Sint32 stripe_w = (Sint32)lv->stripe_tiles * tilesize;
+    Sint32 stripe_h = lv->surface->h;
     Sint32 max_x = (Sint32)FN_LEVEL_WIDTH * tilesize - stripe_w;
-    Sint32 want = lv->stripe_x;
+    Sint32 want_x = lv->stripe_x;
+    Sint32 want_y = lv->stripe_y;
 
     if (sourcerect->x < lv->stripe_x
         || sourcerect->x + sourcerect->w > lv->stripe_x + stripe_w) {
-      want = sourcerect->x + sourcerect->w / 2 - stripe_w / 2;
-      if (want > max_x) {
-        want = max_x;
+      want_x = sourcerect->x + sourcerect->w / 2 - stripe_w / 2;
+      if (want_x > max_x) {
+        want_x = max_x;
       }
-      if (want < 0) {
-        want = 0;
+      if (want_x < 0) {
+        want_x = 0;
       }
-      /* stay on the tile grid: the stripe-to-screen blit relies on
-       * source and destination sharing their 16-pixel phase */
-      want &= ~((Sint32)tilesize - 1);
+      /* stay on the tile grid, so cells composed in the stripe stay
+       * in one 16-pixel phase whatever the anchor */
+      want_x &= ~((Sint32)tilesize - 1);
     }
-    if (want != lv->stripe_x) {
-      lv->stripe_x = (Sint16)want;
-      lv->prev_valid = 0;
+    if (sourcerect->y < lv->stripe_y
+        || sourcerect->y + sourcerect->h > lv->stripe_y + stripe_h) {
+      Sint32 spare = stripe_h - sourcerect->h;
+      Sint32 behind = spare / 2;
+      if (lv->prev_valid && sourcerect->y > lv->prev_sourcerect.y) {
+        behind = spare / 4;                     /* going down */
+      } else if (lv->prev_valid
+          && sourcerect->y < lv->prev_sourcerect.y) {
+        behind = spare - spare / 4;             /* going up */
+      }
+      want_y = sourcerect->y - behind;
+    }
+    if (want_x != lv->stripe_x || want_y != lv->stripe_y) {
+      if (lv->prev_valid) {
+        fn_level_carry(lv, sourcerect, want_x, want_y, tilesize);
+      }
+      lv->stripe_x = (Sint16)want_x;
+      lv->stripe_y = (Sint16)want_y;
     }
   }
 
-  /* let the stripe follow the camera */
-  STDL_SetSurfaceOrigin(lv->surface, lv->stripe_x,
-      sourcerect->y - 2 * FN_TILE_HEIGHT * pixelsize);
+  STDL_SetSurfaceOrigin(lv->surface, lv->stripe_x, lv->stripe_y);
 
-  full_compose = !lv->prev_valid
-    || sourcerect->y != lv->prev_sourcerect.y;
+  /* a camera step of up to two tiles either way takes the scroll
+   * path: the cells already composed in the stripe stay valid, and
+   * only what scrolled into view and the cells the window-anchored
+   * backdrop shows through need composing */
+  full_compose = !lv->prev_valid;
 #ifdef FN_ATARI_PROFILE
   if (!lv->prev_valid) fn_prof[10]++;
   else if (sourcerect->y != lv->prev_sourcerect.y) fn_prof[11]++;
 #endif
-  if (!full_compose && sourcerect->x != lv->prev_sourcerect.x) {
-    Sint32 dx = sourcerect->x - lv->prev_sourcerect.x;
-    if (dx >= -2 * (Sint32)tilesize && dx <= 2 * (Sint32)tilesize) {
-      /* small horizontal step: most composed cells stay valid */
-      hscroll = 1;
+  if (!full_compose && (sourcerect->x != lv->prev_sourcerect.x
+        || sourcerect->y != lv->prev_sourcerect.y)) {
+    if (fn_level_scroll_fits(lv, sourcerect, tilesize)) {
+      scroll = 1;
     } else {
       full_compose = 1;
     }
   }
-  full_blit = full_compose || hscroll || lv->screen_refresh;
+  full_blit = full_compose || scroll || lv->screen_refresh;
 
   /* fn_hero_blit paints a 2x2 tile grid stepped by w and h, so
    * the drawn area is twice the position size in each direction */
@@ -1126,254 +1616,235 @@ void fn_level_blit_to_surface(fn_level_t * lv,
   herorect.h = pixelsize * fn_hero_get_h(hero) * 2;
 
   /* visibility bounds in tiles (with margin) for the actor loops */
-  x_start = sourcerect->x / tilesize - 2;
+  x_start = fn_level_tile_of(sourcerect->x, tilesize) - 2;
   if (x_start < 0) {
     x_start = 0;
   }
-  x_end = (sourcerect->x + sourcerect->w) / tilesize + 3;
+  x_end = fn_level_tile_of(sourcerect->x + sourcerect->w, tilesize) + 3;
   if (x_end > FN_LEVEL_WIDTH) {
     x_end = FN_LEVEL_WIDTH;
   }
-  y_start = sourcerect->y / tilesize - 2;
+  y_start = fn_level_tile_of(sourcerect->y, tilesize) - 2;
   if (y_start < 0) {
     y_start = 0;
   }
-  y_end = (sourcerect->y + sourcerect->h) / tilesize + 3;
+  y_end = fn_level_tile_of(sourcerect->y + sourcerect->h, tilesize) + 3;
   if (y_end > FN_LEVEL_HEIGHT) {
     y_end = FN_LEVEL_HEIGHT;
   }
 
-  if (full_compose) {
-    dirty[0] = *sourcerect;
-    num_dirty = 1;
-  } else {
-    /* collect the rects of everything that may have changed */
-    num_dirty = 0;
-
-    if (hscroll) {
-      /* the column of cells that just scrolled into the window */
+  fn_level_grid_init(&grid, sourcerect, tilesize, full_compose);
+  if (!full_compose) {
+    /* mark everything that may have changed */
+    if (scroll) {
+      /* the column and the row of cells that just scrolled into
+       * the window */
       SDL_Rect strip;
       Sint32 dx = sourcerect->x - lv->prev_sourcerect.x;
-      strip.y = sourcerect->y;
-      strip.h = sourcerect->h;
-      if (dx > 0) {
-        strip.x = sourcerect->x + sourcerect->w - dx;
-        strip.w = dx;
-      } else {
-        strip.x = sourcerect->x;
-        strip.w = -dx;
-      }
-      dirty[num_dirty++] = strip;
-    }
-
-    for (i = 0; i < lv->num_carry_dirty
-        && num_dirty < FN_LEVEL_MAXDIRTY; i++) {
-      /* carried rects are lastdrawn rects of removed actors and
-       * shots; pad like the live ones (blits can overshoot) */
-      SDL_Rect pad = lv->carry_dirty[i];
-      pad.w += FN_TILE_WIDTH * pixelsize;
-      pad.h += FN_TILE_HEIGHT * pixelsize;
-      dirty[num_dirty++] = pad;
-    }
-
-    if (num_dirty + 2 <= FN_LEVEL_MAXDIRTY) {
-      dirty[num_dirty++] = lv->prev_herorect;
-      dirty[num_dirty++] = herorect;
-    } else {
-      full_compose = 1;
-    }
-
-    for (iter = fn_list_first(lv->actors);
-        !full_compose && iter != NULL;
-        iter = fn_list_next(iter)) {
-      fn_actor_t * actor = (fn_actor_t *)iter->data;
-      if (actor != NULL && actor->is_visible) {
-        /* most actors just animate in place - one rect covers
-         * both the erase and the redraw then, which keeps the
-         * dirty list from overflowing into a full recompose */
-        int moved = actor->lastdrawn.x != actor->position.x
-          || actor->lastdrawn.y != actor->position.y
-          || actor->lastdrawn.w != actor->position.w
-          || actor->lastdrawn.h != actor->position.h;
-        if (actor->appearance_static && !moved) {
-          /* never changes; nothing to erase or redraw */
-          continue;
-        }
-        if (num_dirty + 1 + moved <= FN_LEVEL_MAXDIRTY) {
-          /* some blit functions paint up to a tile beyond their
-           * position rect (multi-tile sprites anchored at the
-           * top left), so cover that too */
-          SDL_Rect pad = actor->lastdrawn;
-          pad.w += FN_TILE_WIDTH * pixelsize;
-          pad.h += FN_TILE_HEIGHT * pixelsize;
-          dirty[num_dirty++] = pad;
-          if (moved) {
-            pad = actor->position;
-            pad.w += FN_TILE_WIDTH * pixelsize;
-            pad.h += FN_TILE_HEIGHT * pixelsize;
-            dirty[num_dirty++] = pad;
-          }
+      Sint32 dy = sourcerect->y - lv->prev_sourcerect.y;
+      if (dx != 0) {
+        strip.y = sourcerect->y;
+        strip.h = sourcerect->h;
+        if (dx > 0) {
+          strip.x = sourcerect->x + sourcerect->w - dx;
+          strip.w = dx;
         } else {
-          full_compose = 1;
+          strip.x = sourcerect->x;
+          strip.w = -dx;
         }
+        fn_level_grid_mark(&grid, &strip, sourcerect, tilesize);
+      }
+      if (dy != 0) {
+        strip.x = sourcerect->x;
+        strip.w = sourcerect->w;
+        if (dy > 0) {
+          strip.y = sourcerect->y + sourcerect->h - dy;
+          strip.h = dy;
+        } else {
+          strip.y = sourcerect->y;
+          strip.h = -dy;
+        }
+        fn_level_grid_mark(&grid, &strip, sourcerect, tilesize);
       }
     }
+
+    /* carried rects are lastdrawn rects of removed actors and shots;
+     * pad them like the live ones */
+    for (i = 0; i < lv->num_carry_dirty; i++) {
+      fn_level_grid_mark_padded(&grid, &lv->carry_dirty[i],
+          sourcerect, tilesize);
+    }
+
+    fn_level_grid_mark(&grid, &lv->prev_herorect, sourcerect, tilesize);
+    fn_level_grid_mark(&grid, &herorect, sourcerect, tilesize);
 
     for (iter = fn_list_first(lv->shots);
-        !full_compose && iter != NULL;
+        iter != NULL;
         iter = fn_list_next(iter)) {
       fn_shot_t * shot = (fn_shot_t *)iter->data;
       if (shot != NULL) {
-        if (num_dirty + 2 <= FN_LEVEL_MAXDIRTY) {
-          SDL_Rect pad = shot->lastdrawn;
-          pad.w += FN_TILE_WIDTH * pixelsize;
-          pad.h += FN_TILE_HEIGHT * pixelsize;
-          dirty[num_dirty++] = pad;
-          pad = shot->position;
-          pad.w += FN_TILE_WIDTH * pixelsize;
-          pad.h += FN_TILE_HEIGHT * pixelsize;
-          dirty[num_dirty++] = pad;
-        } else {
-          full_compose = 1;
-        }
+        fn_level_grid_mark_padded(&grid, &shot->lastdrawn,
+            sourcerect, tilesize);
+        fn_level_grid_mark_padded(&grid, &shot->position,
+            sourcerect, tilesize);
       }
     }
 
     for (iter = fn_list_first(lv->bots);
-        !full_compose && iter != NULL;
+        iter != NULL;
         iter = fn_list_next(iter)) {
       fn_bot_t * bot = (fn_bot_t *)iter->data;
       if (bot != NULL) {
-        if (num_dirty + 2 <= FN_LEVEL_MAXDIRTY) {
-          /* bots draw up to 2x2 tiles, one tile above their
-           * anchor (footbot), so cover that whole area */
-          SDL_Rect botrect;
-          botrect.x = fn_bot_get_x(bot) * pixelsize
-            * FN_HALFTILE_WIDTH;
-          botrect.y = (fn_bot_get_y(bot) - 2) * pixelsize
-            * FN_HALFTILE_HEIGHT;
-          botrect.w = 2 * FN_TILE_WIDTH * pixelsize;
-          botrect.h = 2 * FN_TILE_HEIGHT * pixelsize;
-          dirty[num_dirty++] = bot->lastdrawn;
-          dirty[num_dirty++] = botrect;
-        } else {
-          full_compose = 1;
-        }
+        /* bots draw up to 2x2 tiles, one tile above their anchor
+         * (footbot), so cover that whole area */
+        SDL_Rect botrect;
+        botrect.x = fn_bot_get_x(bot) * pixelsize
+          * FN_HALFTILE_WIDTH;
+        botrect.y = (fn_bot_get_y(bot) - 2) * pixelsize
+          * FN_HALFTILE_HEIGHT;
+        botrect.w = 2 * FN_TILE_WIDTH * pixelsize;
+        botrect.h = 2 * FN_TILE_HEIGHT * pixelsize;
+        fn_level_grid_mark(&grid, &bot->lastdrawn, sourcerect, tilesize);
+        fn_level_grid_mark(&grid, &botrect, sourcerect, tilesize);
       }
-    }
-
-    if (full_compose) {
-      dirty[0] = *sourcerect;
-      num_dirty = 1;
-      full_blit = 1;
     }
   }
   lv->num_carry_dirty = 0;
 
-  /* align the dirty rects to the tile grid and clip them to the
-   * window; empty ones get zero size */
-  for (i = 0; i < num_dirty; i++) {
-    Sint16 rx0 = dirty[i].x;
-    Sint16 ry0 = dirty[i].y;
-    Sint32 rx1 = rx0 + dirty[i].w;
-    Sint32 ry1 = ry0 + dirty[i].h;
-    if (rx0 < sourcerect->x) rx0 = sourcerect->x;
-    if (ry0 < sourcerect->y) ry0 = sourcerect->y;
-    if (rx1 > sourcerect->x + sourcerect->w)
-      rx1 = sourcerect->x + sourcerect->w;
-    if (ry1 > sourcerect->y + sourcerect->h)
-      ry1 = sourcerect->y + sourcerect->h;
-    if (rx1 <= rx0 || ry1 <= ry0) {
-      dirty[i].w = 0;
-      dirty[i].h = 0;
+  /* One walk over every actor in the level, which on a 68000 costs
+   * milliseconds a frame however little each step does (a plain ST
+   * walked the 260 of level 1 twice a frame, about 8ms each): which
+   * are near enough to draw - the window and two tiles round it -
+   * listed in level order for the draw below; and unless the whole
+   * window is being composed, the cells of what was drawn last frame
+   * and of what is about to be. The cheapest test comes first, as most
+   * of the level is off to one side. */
+  for (iter = fn_list_first(lv->actors);
+      iter != NULL;
+      iter = fn_list_next(iter)) {
+    fn_actor_t * actor = (fn_actor_t *)iter->data;
+    Uint16 xl, xr, yt, yb;
+    int vis = 0;
+
+    if (actor == NULL) {
       continue;
     }
-    /* align outward to whole tiles */
-    rx0 -= rx0 % tilesize;
-    ry0 -= ry0 % tilesize;
-    if (rx1 % tilesize) rx1 += tilesize - rx1 % tilesize;
-    if (ry1 % tilesize) ry1 += tilesize - ry1 % tilesize;
-    dirty[i].x = rx0;
-    dirty[i].y = ry0;
-    dirty[i].w = rx1 - rx0;
-    dirty[i].h = ry1 - ry0;
+    xl = (Uint16)actor->position.x / FN_TILE_WIDTH;
+    if (xl < x_end) {
+      xr = xl + actor->position.w / FN_TILE_WIDTH;
+      if (xr > x_start) {
+        yt = (Uint16)actor->position.y / FN_TILE_HEIGHT;
+        yb = yt + actor->position.h / FN_TILE_HEIGHT;
+        vis = yb > y_start && yt < y_end;
+      }
+    }
+    if (!full_compose && (vis || actor->is_visible)) {
+      /* most actors just animate in place, so one rect covers both
+       * the erase and the redraw */
+      int moved = actor->lastdrawn.x != actor->position.x
+        || actor->lastdrawn.y != actor->position.y
+        || actor->lastdrawn.w != actor->position.w
+        || actor->lastdrawn.h != actor->position.h;
+#ifndef FN_RENDER_CHECK
+      if (!(actor->appearance_static && !moved && actor->is_visible))
+#endif
+      {
+        /* some blit functions paint up to a tile beyond their
+         * position rect (multi-tile sprites anchored at the top
+         * left), so cover that too; one coming into range is drawn
+         * where it is */
+        if (actor->is_visible) {
+          fn_level_grid_mark_padded(&grid, &actor->lastdrawn,
+              sourcerect, tilesize);
+        }
+        if (moved || !actor->is_visible) {
+          fn_level_grid_mark_padded(&grid, &actor->position,
+              sourcerect, tilesize);
+        }
+      }
+    }
+    actor->is_visible = (Uint8)vis;
+    if (vis) {
+      if (ndraw < FN_LEVEL_MAXDRAW) {
+        drawlist[ndraw++] = actor;
+      } else {
+        draw_walk = 1;
+      }
+    }
   }
 
 #ifdef FN_ATARI_PROFILE
   Uint32 prof_t0 = FN_HZ200;
+#ifndef FN_RENDER_CHECK
+  fn_prof[15] += prof_t0 - prof_e0;
+#endif
   Uint32 prof_t1, prof_t2;
   if (full_compose) fn_prof[8]++;
-  if (hscroll) fn_prof[9]++;
+  if (scroll) fn_prof[9]++;
+#endif
+#ifdef FN_BLIT_STATS
+  unsigned long stats0[6];
+  fn_level_stats_snap(stats0);
 #endif
 
-  /* recompose the base (backdrop + static tiles) under each rect.
-   * Backdrop only gets painted where it can show through: cells
-   * whose tile is fully opaque skip it (most of a level is solid
-   * tiles, so this saves the bulk of the compose work). Runs of
-   * see-through cells are batched into one backdrop blit per row. */
-  for (i = 0; i < num_dirty; i++) {
-    fn_level_compose_cells(lv, env, backdrop1, sourcerect,
-        tilesize, dirty[i], 0);
-  }
+  /* recompose the base (backdrop + static tiles) under the marked
+   * cells, and after a scroll every cell the backdrop shows through */
+  fn_level_grid_compose(lv, env, backdrop1, sourcerect, tilesize,
+      &grid, scroll && !full_compose);
 
-  /* after a horizontal scroll the level-anchored stripe still
-   * holds valid cells; only the ones showing the window-anchored
-   * backdrop need repainting (plus the fresh column, which is in
-   * the dirty list) */
-  if (hscroll && !full_compose) {
-    fn_level_compose_cells(lv, env, backdrop1, sourcerect,
-        tilesize, *sourcerect, 1);
-  }
+#ifdef FN_RENDER_CHECK
+  fn_level_check_base(lv, env, backdrop1, sourcerect, tilesize);
+#endif
 
 #ifdef FN_ATARI_PROFILE
   prof_t1 = FN_HZ200;
   fn_prof[5] += prof_t1 - prof_t0;
 #endif
+#ifdef FN_BLIT_STATS
+  fn_level_stats(20, stats0);
+  fn_level_stats_snap(stats0);
+#endif
 
-  /* blit the actors: a single pass with direct field access -
-   * this loop visits every actor in the level, so per-actor call
-   * overhead adds up. The (rare) foreground actors are stashed
-   * and drawn after the hero to keep the original layering. */
+  /* blit the actors near enough to show, in level order. The (rare)
+   * foreground actors are stashed and drawn after the hero to keep the
+   * original layering. */
   {
     fn_actor_t * foreground[24];
     int num_foreground = 0;
+    int k;
 
-    for (iter = fn_list_first(lv->actors);
-        iter != NULL;
-        iter = fn_list_next(iter)) {
-      fn_actor_t * actor = (fn_actor_t *)iter->data;
+    iter = draw_walk ? fn_list_first(lv->actors) : NULL;
+    for (k = 0; draw_walk ? iter != NULL : k < ndraw; k++) {
+      fn_actor_t * actor;
 
-      if (actor != NULL) {
-        Uint16 xl = (Uint16)actor->position.x / FN_TILE_WIDTH;
-        Uint16 yt = (Uint16)actor->position.y / FN_TILE_HEIGHT;
-        Uint16 xr = xl + actor->position.w / FN_TILE_WIDTH;
-        Uint16 yb = yt + actor->position.h / FN_TILE_HEIGHT;
-
-        if (xr > x_start && yb > y_start
-            && xl < x_end && yt < y_end) {
-          actor->is_visible = 1;
-          /* a never-changing decoration only needs redrawing
-           * when something repainted the area underneath */
-          if (actor->appearance_static
-              && !full_compose && !hscroll
-              && actor->lastdrawn.x == actor->position.x
-              && actor->lastdrawn.y == actor->position.y
-              && actor->lastdrawn.w == actor->position.w
-              && actor->lastdrawn.h == actor->position.h
-              && !fn_level_rect_dirty(&actor->position,
-                  dirty, num_dirty)) {
-            /* untouched since last frame */
-          } else if (actor->is_in_foreground
-              && num_foreground < 24) {
-            foreground[num_foreground++] = actor;
-            actor->lastdrawn = actor->position;
-          } else {
-            fn_actor_blit(actor);
-            actor->lastdrawn = actor->position;
-          }
-        } else {
-          actor->is_visible = 0;
+      if (draw_walk) {
+        /* more of them than the list holds */
+        actor = (fn_actor_t *)iter->data;
+        iter = fn_list_next(iter);
+        if (actor == NULL || !actor->is_visible) {
+          continue;
         }
+      } else {
+        actor = drawlist[k];
+      }
+      /* a never-changing decoration only needs redrawing when
+       * something repainted the area underneath */
+      if (actor->appearance_static
+          && !full_compose && !scroll
+          && actor->lastdrawn.x == actor->position.x
+          && actor->lastdrawn.y == actor->position.y
+          && actor->lastdrawn.w == actor->position.w
+          && actor->lastdrawn.h == actor->position.h
+          && !fn_level_grid_touched(&grid, &actor->position,
+              sourcerect, tilesize)) {
+        /* untouched since last frame */
+      } else if (actor->is_in_foreground
+          && num_foreground < 24) {
+        foreground[num_foreground++] = actor;
+        actor->lastdrawn = actor->position;
+      } else {
+        fn_actor_blit(actor);
+        actor->lastdrawn = actor->position;
       }
     }
 
@@ -1429,6 +1900,9 @@ void fn_level_blit_to_surface(fn_level_t * lv,
   prof_t2 = FN_HZ200;
   fn_prof[6] += prof_t2 - prof_t1;
 #endif
+#ifdef FN_BLIT_STATS
+  fn_level_stats(26, stats0);
+#endif
 
   /* bring the composed image to the screen; the stripe is created
    * without a colour key, so this is the fast opaque blit */
@@ -1437,35 +1911,13 @@ void fn_level_blit_to_surface(fn_level_t * lv,
     SDL_Rect dst = *targetrect;
     SDL_BlitSurface(lv->surface, &src, target, &dst);
   } else {
-    for (i = 0; i < num_dirty; i++) {
-      SDL_Rect src = dirty[i];
-      SDL_Rect dst;
-      Sint32 sx1, sy1;
-      if (src.w == 0) {
-        continue;
-      }
-      /* tile alignment may overhang the window; clamp so the
-       * screen blit cannot touch the HUD around it */
-      sx1 = src.x + src.w;
-      sy1 = src.y + src.h;
-      if (src.x < sourcerect->x) src.x = sourcerect->x;
-      if (src.y < sourcerect->y) src.y = sourcerect->y;
-      if (sx1 > sourcerect->x + sourcerect->w)
-        sx1 = sourcerect->x + sourcerect->w;
-      if (sy1 > sourcerect->y + sourcerect->h)
-        sy1 = sourcerect->y + sourcerect->h;
-      if (sx1 <= src.x || sy1 <= src.y) {
-        continue;
-      }
-      src.w = sx1 - src.x;
-      src.h = sy1 - src.y;
-      dst.x = targetrect->x + (src.x - sourcerect->x);
-      dst.y = targetrect->y + (src.y - sourcerect->y);
-      dst.w = src.w;
-      dst.h = src.h;
-      SDL_BlitSurface(lv->surface, &src, target, &dst);
-    }
+    fn_level_grid_present(lv, &grid, sourcerect, target, targetrect,
+        tilesize);
   }
+
+#ifdef FN_RENDER_CHECK
+  fn_level_check_screen(lv, target, targetrect, sourcerect);
+#endif
 
   lv->surface->flags |= SDL_SRCCOLORKEY;
 

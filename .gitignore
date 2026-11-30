@@ -1,4 +1,5 @@
 *.o
+*.d
 NUKUM.TOS
 NUKUM.SYM
 1duke.zip

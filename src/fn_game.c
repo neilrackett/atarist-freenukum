@@ -57,8 +57,13 @@
  * supervisor mode, so 0x4BA is readable):
  * [0] draw time  [1] frames drawn  [2] act time  [3] ticks acted
  * [4] frames skipped  [5] compose  [6] actor blits  [7] screen blit
- * [8] full composes   [9] horizontal-scroll composes */
-volatile Uint32 fn_prof[12];
+ * [8] full composes   [9] scroll composes
+ * [10] composes from scratch (nothing valid)  [11] vertical moves
+ * [12] stripe re-anchors carried
+ * [13]-[17] the render check's (fn_level.c), or in a plain profile
+ * build [13] re-anchor time, [14] rows carried, [15] time before the
+ * compose */
+volatile Uint32 fn_prof[32];
 #define FN_HZ200 (*(volatile Uint32 *)0x4baUL)
 #endif
 
@@ -101,6 +106,77 @@ static void fn_game_end_sequence(fn_environment_t * env)
       79,
       144);
 }
+
+/* --------------------------------------------------------------- */
+
+/* How far apart the camera's positions are sideways. Half a tile,
+ * the hero's own step, where the BLiTTER copies the level window to
+ * the screen: the window then sits 8 pixels off the screen's 16-pixel
+ * groups every other step, and STDL shifts it through a buffer of its
+ * own in two passes on the chip (about 11ms on a Mega STE against 5
+ * for an unshifted copy). A plain ST would shift it on the CPU, four
+ * to six times the copy, so there the camera keeps to whole tiles. */
+static int fn_game_camera_xstep(void)
+{
+  return STDL_GetMachineInfo()->has_blitter && STDL_UseBlitter(-1)
+    ? FN_HALFTILE_WIDTH : FN_TILE_WIDTH;
+}
+
+/* Put the camera on its grid. Vertically that is half a tile, the
+ * hero's own step, so the view follows every step of a jump or a
+ * fall: the level stripe is anchored to the level, so a vertical
+ * step only composes the row it uncovers and the cells the backdrop
+ * shows through (fn_level_blit_to_surface). Sideways see
+ * fn_game_camera_xstep. */
+static void fn_game_snap_camera(SDL_Rect * r, Uint8 pixelsize)
+{
+  r->x -= r->x % (fn_game_camera_xstep() * pixelsize);
+  r->y -= r->y % (FN_HALFTILE_HEIGHT * pixelsize);
+}
+
+/* --------------------------------------------------------------- */
+
+#ifdef FN_CAMERA_TOUR
+/* The render check's camera (fn_level.c holds each frame's compose
+ * to a full one): instead of following the hero it wanders the level
+ * by random steps of up to two tiles either way, the scroll path's
+ * reach, and once in 32 frames jumps somewhere beyond it, so every
+ * way the stripe scrolls and is re-anchored gets drawn and compared;
+ * one frame in four it holds still, so the copies of only what
+ * changed are compared too. The same path every run. */
+static void fn_game_camera_tour(SDL_Rect * r, Uint8 pixelsize)
+{
+  static Uint32 seed = 0x2545F491UL;
+  Sint32 maxx = (Sint32)FN_LEVEL_WIDTH * FN_TILE_WIDTH * pixelsize
+    - r->w;
+  Sint32 maxy = (Sint32)FN_LEVEL_HEIGHT * FN_TILE_HEIGHT * pixelsize
+    - r->h;
+  Sint32 x = r->x, y = r->y;
+
+  /* xorshift: no multiply */
+  seed ^= seed << 13;
+  seed ^= seed >> 17;
+  seed ^= seed << 5;
+  if (((seed >> 27) & 3) == 0) {
+    /* hold still: the frame copies only the cells that changed */
+  } else if ((seed & 31) == 0) {
+    x = (Sint32)((seed >> 5) % (Uint32)(maxx + 1));
+    y = (Sint32)((seed >> 15) % (Uint32)(maxy + 1));
+  } else {
+    x += ((Sint32)((seed >> 5) % 9) - 4) * FN_HALFTILE_WIDTH
+      * pixelsize;
+    y += ((Sint32)((seed >> 9) % 9) - 4) * FN_HALFTILE_HEIGHT
+      * pixelsize;
+  }
+  if (x < 0) x = 0;
+  if (x > maxx) x = maxx;
+  if (y < 0) y = 0;
+  if (y > maxy) y = maxy;
+  r->x = (Sint16)x;
+  r->y = (Sint16)y;
+  fn_game_snap_camera(r, pixelsize);
+}
+#endif
 
 /* --------------------------------------------------------------- */
 
@@ -319,14 +395,7 @@ int fn_game_start_in_level(
   if (srcrect.y < 0) {
     srcrect.y = 0;
   }
-  /* keep the camera on the tile grid: horizontally that makes the
-   * level window land on the same 8px-group parity as its screen
-   * position, which is what lets the big scroll blits run on the
-   * blitter (and word-wise on plain STs) instead of the
-   * byte-by-byte fallback; vertically it halves how often jumps
-   * and falls have to recompose the window */
-  srcrect.x -= srcrect.x % (FN_TILE_WIDTH * pixelsize);
-  srcrect.y -= srcrect.y % (FN_TILE_HEIGHT * pixelsize);
+  fn_game_snap_camera(&srcrect, pixelsize);
   srcrect.w = FN_LEVELWINDOW_WIDTH * pixelsize * FN_TILE_WIDTH;
   srcrect.h = FN_LEVELWINDOW_HEIGHT * pixelsize * FN_TILE_HEIGHT;
 
@@ -380,6 +449,9 @@ int fn_game_start_in_level(
         Uint32 prof_t0 = FN_HZ200;
 #endif
         drawskips = 0;
+#ifdef FN_CAMERA_TOUR
+        fn_game_camera_tour(&srcrect, pixelsize);
+#endif
         fn_level_blit_to_surface(lv,
             screen,
             &dstrect,
@@ -695,11 +767,7 @@ int fn_game_start_in_level(
                     FN_LEVEL_HEIGHT * FN_TILE_HEIGHT * pixelsize -
                     srcrect.h;
                 }
-                /* tile-grid camera: keeps the scroll blits on the
-                 * blitter-friendly 8px-group parity and vertical
-                 * recomposes on alternate ticks (see above) */
-                srcrect.x -= srcrect.x % (FN_TILE_WIDTH * pixelsize);
-                srcrect.y -= srcrect.y % (FN_TILE_HEIGHT * pixelsize);
+                fn_game_snap_camera(&srcrect, pixelsize);
               }
               break;
             case fn_event_heroscored:

@@ -60,11 +60,18 @@ fn_list_t * fn_list_append(fn_list_t * list,
 /**
  * Get the first iterator.
  *
+ * Inline, as fn_list_next: the renderer walks every actor in the
+ * level twice a frame, and as calls these two cost a plain ST
+ * milliseconds a frame.
+ *
  * @param  list  The list.
  *
  * @return The first object.
  */
-fn_list_t * fn_list_first(fn_list_t * list);
+static __inline__ fn_list_t * fn_list_first(fn_list_t * list)
+{
+  return list;
+}
 
 /* --------------------------------------------------------------- */
 
@@ -86,7 +93,10 @@ fn_list_t * fn_list_last(fn_list_t * list);
  *
  * @return The new iterator.
  */
-fn_list_t * fn_list_next(fn_list_t * list);
+static __inline__ fn_list_t * fn_list_next(fn_list_t * list)
+{
+  return list != NULL ? list->next : NULL;
+}
 
 /* --------------------------------------------------------------- */
 

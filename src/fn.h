@@ -33,6 +33,22 @@
 #ifndef FN_H
 #define FN_H
 
+/* the render check (fn_level.c) reports through the profile
+ * counters and drives the camera on a tour of the level (fn_game.c);
+ * FN_CAMERA_TOUR alone times the tour without the check */
+#if defined(FN_RENDER_CHECK) && !defined(FN_CAMERA_TOUR)
+#define FN_CAMERA_TOUR
+#endif
+#if defined(FN_CAMERA_TOUR) && !defined(FN_ATARI_PROFILE)
+#define FN_ATARI_PROFILE
+#endif
+/* FN_BLIT_STATS: a profile build linked against STDL's counting
+ * pixel objects (lib/stdl/obj/stats/src), which splits the compose's
+ * and the actors' blits by path (fn_level.c) */
+#if defined(FN_BLIT_STATS) && !defined(FN_ATARI_PROFILE)
+#define FN_ATARI_PROFILE
+#endif
+
 /* --------------------------------------------------------------- */
 
 #define FN_DROP_WIDTH       13

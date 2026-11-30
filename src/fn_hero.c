@@ -37,6 +37,7 @@
 #include "fn.h"
 #include "fn_level.h"
 #include "fn_collision.h"
+#include "fn_tileblit.h"
 
 /* --------------------------------------------------------------- */
 
@@ -164,20 +165,20 @@ void fn_hero_blit(fn_hero_t * hero,
   }
 
   tile = fn_environment_get_tile(env, tilenr);
-  SDL_BlitSurface(tile, NULL, target, &dstrect);
+  fn_tile_blit(tile, NULL, target, &dstrect);
 
   dstrect.x += dstrect.w;
   tile = fn_environment_get_tile(env, tilenr+1);
-  SDL_BlitSurface(tile, NULL, target, &dstrect);
+  fn_tile_blit(tile, NULL, target, &dstrect);
 
   dstrect.x -= dstrect.w;
   dstrect.y += dstrect.h;
   tile = fn_environment_get_tile(env, tilenr+2);
-  SDL_BlitSurface(tile, NULL, target, &dstrect);
+  fn_tile_blit(tile, NULL, target, &dstrect);
 
   dstrect.x += dstrect.w;
   tile = fn_environment_get_tile(env, tilenr+3);
-  SDL_BlitSurface(tile, NULL, target, &dstrect);
+  fn_tile_blit(tile, NULL, target, &dstrect);
 
   if (fn_environment_get_draw_collision_bounds(env)) {
     fn_collision_rect_draw(target, pixelsize, &(hero->position));

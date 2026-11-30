@@ -74,13 +74,15 @@ struct fn_level_t {
   SDL_Surface * surface;
 
   /**
-   * Width of that surface in tiles, and where its left edge
-   * currently sits in the level. A stripe as wide as the level
-   * never moves; a narrow one follows the camera and is fully
-   * recomposed each time it does.
+   * Width of that surface in tiles, and where its top left corner
+   * currently sits in the level. The stripe is anchored to the
+   * level and moves only when the camera window reaches one of its
+   * edges (sideways only if it is narrower than the level); see
+   * fn_level_blit_to_surface.
    */
   Uint16 stripe_tiles;
   Sint16 stripe_x;
+  Sint16 stripe_y;
 
   /**
    * The environment in which the level runs.

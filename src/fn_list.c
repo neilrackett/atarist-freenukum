@@ -62,25 +62,8 @@ fn_list_t * fn_list_append(fn_list_t * list,
 
 /* --------------------------------------------------------------- */
 
-fn_list_t * fn_list_first(fn_list_t * list)
-{
-  return list;
-}
-
-/* --------------------------------------------------------------- */
-
 fn_list_t * fn_list_last(fn_list_t * list)
 {
-  return NULL;
-}
-
-/* --------------------------------------------------------------- */
-
-fn_list_t * fn_list_next(fn_list_t * list)
-{
-  if (list != NULL) {
-    return list->next;
-  }
   return NULL;
 }
 

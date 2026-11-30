@@ -86,11 +86,17 @@ STDL_SRCS = $(wildcard $(STDL)/src/*.c) $(wildcard $(STDL)/src/*.h) \
 $(STDL_LIB): $(STDL_SRCS)
 	$(MAKE) -C $(STDL) libstdl.a
 
+# -MMD -MP write each object's header dependencies beside it, so a
+# changed header rebuilds every object that includes it: without
+# them a struct changed in a header left the other objects compiled
+# against its old layout.
 %.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(OBJS:.o=.d)
 
 clean:
-	rm -f $(OBJS) $(TARGET) dist/SPLASH.PI1
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) dist/SPLASH.PI1
 
 # Run the latest build in Hatari. This target runs on the host
 # (not through stcmd):  make -f Makefile.atari run

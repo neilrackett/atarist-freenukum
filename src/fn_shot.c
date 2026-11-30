@@ -33,6 +33,7 @@
 #include "fn_shot.h"
 #include "fn_object.h"
 #include "fn_collision.h"
+#include "fn_tileblit.h"
 
 /* --------------------------------------------------------------- */
 
@@ -106,7 +107,7 @@ void fn_shot_blit(fn_shot_t * shot)
     destrect.y = shot->position.y * pixelsize;
     destrect.w = FN_TILE_WIDTH * pixelsize;
     destrect.h = shot->position.h * pixelsize;
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
 
     if (shot->draw_collision_bounds) {
       fn_collision_rect_draw(target, pixelsize, &(shot->position));

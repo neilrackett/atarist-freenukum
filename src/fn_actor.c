@@ -41,6 +41,7 @@
 #include "fn_infobox.h"
 #include "fn_error_cmdline.h"
 #include "fn_collision.h"
+#include "fn_tileblit.h"
 
 /* --------------------------------------------------------------- */
 
@@ -291,7 +292,7 @@ void fn_actor_function_simpleanimation_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -421,7 +422,7 @@ void fn_actor_function_redball_jumping_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -529,7 +530,7 @@ void fn_actor_function_redball_lying_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -674,7 +675,7 @@ void fn_actor_function_robot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -884,12 +885,12 @@ void fn_actor_function_tankbot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc,
       data->tile + (data->current_frame/2) * 2 + 1);
   destrect.x += pixelsize * FN_TILE_WIDTH;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -1084,23 +1085,23 @@ void fn_actor_function_firewheelbot_blit(fn_actor_t * actor)
   destrect.y = (actor->position.y - FN_TILE_HEIGHT) * pixelsize;
   destrect.w = FN_TILE_WIDTH * 2 * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc,
       data->tile + (data->current_frame) * 4 + 1);
   destrect.x += pixelsize * FN_TILE_WIDTH;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.x -= pixelsize * FN_TILE_WIDTH;
   destrect.y += pixelsize * FN_TILE_HEIGHT;
   tile = fn_tilecache_get_tile(tc,
       data->tile + (data->current_frame) * 4 + 2);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.x += pixelsize * FN_TILE_WIDTH;
   tile = fn_tilecache_get_tile(tc,
       data->tile + (data->current_frame) * 4 + 3);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -1297,7 +1298,7 @@ void fn_actor_function_wallcrawler_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -1524,7 +1525,7 @@ void fn_actor_function_lift_blit(fn_actor_t * actor)
       i < actor->position.h - FN_TILE_HEIGHT;
       i += FN_HALFTILE_HEIGHT) {
     destrect.y += FN_HALFTILE_HEIGHT * pixelsize;
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
   }
 
   tile = fn_tilecache_get_tile(tc,
@@ -1533,7 +1534,7 @@ void fn_actor_function_lift_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
 }
 
@@ -1676,11 +1677,11 @@ void fn_actor_function_acme_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc, data->tile+1);
   destrect.x += FN_TILE_WIDTH * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -1907,15 +1908,15 @@ void fn_actor_function_fire_blit(fn_actor_t * actor)
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
   if (tile0 != NULL) {
-    SDL_BlitSurface(tile0, NULL, target, &destrect);
+    fn_tile_blit(tile0, NULL, target, &destrect);
   }
   destrect.x += FN_TILE_WIDTH * pixelsize;
   if (tile1 != NULL) {
-    SDL_BlitSurface(tile1, NULL, target, &destrect);
+    fn_tile_blit(tile1, NULL, target, &destrect);
   }
   destrect.x += FN_TILE_WIDTH * pixelsize;
   if (tile2 != NULL) {
-    SDL_BlitSurface(tile2, NULL, target, &destrect);
+    fn_tile_blit(tile2, NULL, target, &destrect);
   }
 }
 
@@ -2018,7 +2019,7 @@ void fn_actor_function_mill_blit(fn_actor_t * actor)
 
   int i = 0;
   for (i = 0; i < (actor->position.h / FN_TILE_HEIGHT); i++) {
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
     destrect.y += FN_TILE_HEIGHT * pixelsize;
   }
 }
@@ -2187,7 +2188,7 @@ void fn_actor_function_accesscard_slot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -2380,15 +2381,15 @@ void fn_actor_function_glove_slot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.x -= FN_TILE_WIDTH * pixelsize;
   tile = fn_tilecache_get_tile(tc, data->tile + 2);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.x += 2 * FN_TILE_WIDTH * pixelsize;
   tile = fn_tilecache_get_tile(tc, data->tile + 3);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -2829,7 +2830,7 @@ void fn_actor_function_item_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -3080,7 +3081,7 @@ void fn_actor_function_soda_flying_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 
@@ -3186,13 +3187,13 @@ void fn_actor_function_balloon_blit(fn_actor_t * actor)
   } else {
     tile = fn_tilecache_get_tile(tc, OBJ_BALLOON);
   }
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.y += FN_TILE_HEIGHT * pixelsize;
 
   tile = fn_tilecache_get_tile(tc,
       OBJ_BALLOON + 1 + data->current_frame / 3);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -3295,7 +3296,7 @@ void fn_actor_function_teleporter_blit(fn_actor_t * actor)
       tile = fn_tilecache_get_tile(tc,
           ANIM_TELEPORTER1 + i * 3 + j
           );
-      SDL_BlitSurface(tile, NULL, target, &destrect);
+      fn_tile_blit(tile, NULL, target, &destrect);
     }
   }
 }
@@ -3421,7 +3422,7 @@ void fn_actor_function_singleanimation_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -3529,7 +3530,7 @@ void fn_actor_function_particle_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -3614,30 +3615,30 @@ void fn_actor_function_rocket_blit(fn_actor_t * actor)
   destrect.w = FN_TILE_WIDTH * pixelsize;
   destrect.h = FN_TILE_HEIGHT * pixelsize;
 
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc, OBJ_ROCKET + 1);
   destrect.y += FN_TILE_HEIGHT * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
   destrect.y += FN_TILE_HEIGHT * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
   destrect.y += FN_TILE_HEIGHT * pixelsize;
 
   tile = fn_tilecache_get_tile(tc, OBJ_ROCKET + 2);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc, OBJ_ROCKET + 3);
   destrect.x -= FN_TILE_WIDTH * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
   destrect.x += FN_TILE_WIDTH * 2 * pixelsize;
   tile = fn_tilecache_get_tile(tc, OBJ_ROCKET + 4);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   if (data->state == fn_actor_rocket_state_flying) {
     destrect.x -= FN_TILE_WIDTH * pixelsize;
     destrect.y += FN_TILE_HEIGHT * pixelsize;
     tile = fn_tilecache_get_tile(tc, OBJ_ROCKET + 6);
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
   }
 }
 
@@ -3801,7 +3802,7 @@ void fn_actor_bomb_blit(fn_actor_t * actor)
     destrect.y = actor->position.y * pixelsize;
     destrect.w = actor->position.w * pixelsize;
     destrect.h = actor->position.h * pixelsize;
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
   }
 }
 
@@ -3898,7 +3899,7 @@ void fn_actor_bombfire_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -3995,7 +3996,7 @@ void fn_actor_function_explosion_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4042,7 +4043,7 @@ void fn_actor_function_camera_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4223,7 +4224,7 @@ void fn_actor_function_score_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4378,7 +4379,7 @@ void fn_actor_function_unstablefloor_blit(fn_actor_t * actor)
   for (i = 0; i < (actor->position.w / FN_TILE_WIDTH); i++) {
     tile = fn_tilecache_get_tile(tc,
         data->tile + i % 2);
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
     destrect.x += FN_TILE_WIDTH * pixelsize;
   }
 }
@@ -4421,7 +4422,7 @@ void fn_actor_function_expandingfloor_blit(fn_actor_t * actor)
 
   int i = 0;
   for (i = 0; i < (actor->position.w / FN_TILE_WIDTH); i++) {
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
     destrect.x += FN_TILE_WIDTH * pixelsize;
   }
 }
@@ -4562,7 +4563,7 @@ void fn_actor_function_conveyor_blit(fn_actor_t * actor)
           SOLID_CONVEYORBELT_RIGHTEND + data->current_frame);
     }
 
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
 
     tile = fn_tilecache_get_tile(tc,
         SOLID_CONVEYORBELT_CENTER + data->current_frame % 2);
@@ -4613,11 +4614,11 @@ void fn_actor_function_surveillancescreen_blit(fn_actor_t * actor)
   destrect.h = actor->position.h * pixelsize;
 
   tile = fn_tilecache_get_tile(tc, ANIM_BADGUYSCREEN);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   destrect.x += FN_TILE_WIDTH * pixelsize;
   tile = fn_tilecache_get_tile(tc, ANIM_BADGUYSCREEN + 1);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4733,7 +4734,7 @@ void fn_actor_function_hostileshot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4778,7 +4779,7 @@ void fn_actor_function_notebook_blit(fn_actor_t * actor)
   destrect.h = actor->position.h * pixelsize;
 
   tile = fn_tilecache_get_tile(tc, OBJ_NOTE);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -4921,30 +4922,30 @@ void fn_actor_function_exitdoor_blit(fn_actor_t * actor)
       0);
   SDL_Surface * part = fn_tilecache_get_tile(tc,
       data->tile + data->counter * 4);
-  SDL_BlitSurface(part, NULL, tile, &destrect);
+  fn_tile_blit(part, NULL, tile, &destrect);
 
   destrect.x += pixelsize * FN_TILE_WIDTH;
   part = fn_tilecache_get_tile(tc,
     data->tile + data->counter * 4 + 1);
-  SDL_BlitSurface(part, NULL, tile, &destrect);
+  fn_tile_blit(part, NULL, tile, &destrect);
 
   destrect.x = 0;
   destrect.y += pixelsize * FN_TILE_HEIGHT;
   part = fn_tilecache_get_tile(tc,
     data->tile + data->counter * 4 + 2);
-  SDL_BlitSurface(part, NULL, tile, &destrect);
+  fn_tile_blit(part, NULL, tile, &destrect);
 
   destrect.x += pixelsize * FN_TILE_WIDTH;
   part = fn_tilecache_get_tile(tc,
     data->tile + data->counter * 4 + 3);
-  SDL_BlitSurface(part, NULL, tile, &destrect);
+  fn_tile_blit(part, NULL, tile, &destrect);
 
 
   destrect.x = actor->position.x * pixelsize;
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   SDL_FreeSurface(tile); tile = NULL;
 }
@@ -5066,7 +5067,7 @@ void fn_actor_function_door_blit(fn_actor_t * actor)
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
 
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5178,7 +5179,7 @@ void fn_actor_function_keyhole_blit(fn_actor_t * actor)
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
 
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5343,7 +5344,7 @@ void fn_actor_function_key_blit(fn_actor_t * actor)
       return;
       break;
   }
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5382,9 +5383,9 @@ void fn_actor_function_shootable_wall_blit(fn_actor_t * actor)
   destrect.h = actor->position.h * pixelsize;
 
   tile = fn_tilecache_get_tile(tc, 0x8C0/0x20);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
   tile = fn_tilecache_get_tile(tc, 0x1800/0x20);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5480,7 +5481,7 @@ void fn_actor_function_access_card_door_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5615,7 +5616,7 @@ void fn_actor_function_spikes_blit(fn_actor_t * actor)
       return;
       break;
   }
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5765,12 +5766,12 @@ void fn_actor_function_fan_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 
   tile = fn_tilecache_get_tile(tc,
       data->tile + data->current_frame * 2 + 1);
   destrect.y += FN_TILE_HEIGHT * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -5880,7 +5881,7 @@ void fn_actor_function_flyingbot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 void fn_actor_function_flyingbot_shot(fn_actor_t * actor)
@@ -6015,10 +6016,10 @@ void fn_actor_function_rabbitoid_blit(fn_actor_t * actor)
   destrect.w = FN_TILE_WIDTH * pixelsize;
   destrect.h = FN_TILE_HEIGHT * pixelsize;
   tile = fn_tilecache_get_tile(tc, ANIM_RABBIT1 + frame * 2);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
   destrect.y += FN_TILE_HEIGHT * pixelsize;
   tile = fn_tilecache_get_tile(tc, ANIM_RABBIT1 + frame * 2 + 1);
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 void fn_actor_function_rabbitoid_shot(fn_actor_t * actor)
@@ -6135,7 +6136,7 @@ void fn_actor_function_helicopter_blit(fn_actor_t * actor)
         + (i / 2) * FN_TILE_HEIGHT) * pixelsize;
     destrect.w = FN_TILE_WIDTH * pixelsize;
     destrect.h = FN_TILE_HEIGHT * pixelsize;
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
   }
 }
 
@@ -6267,7 +6268,7 @@ void fn_actor_function_snakebot_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 void fn_actor_function_snakebot_shot(fn_actor_t * actor)
@@ -6364,7 +6365,7 @@ void fn_actor_function_laserbeam_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 /* --------------------------------------------------------------- */
@@ -6450,7 +6451,7 @@ void fn_actor_function_flamegnome_blit(fn_actor_t * actor)
   destrect.y = actor->position.y * pixelsize;
   destrect.w = actor->position.w * pixelsize;
   destrect.h = actor->position.h * pixelsize;
-  SDL_BlitSurface(tile, NULL, target, &destrect);
+  fn_tile_blit(tile, NULL, target, &destrect);
 }
 
 void fn_actor_function_flamegnome_shot(fn_actor_t * actor)
@@ -6600,7 +6601,7 @@ void fn_actor_function_drproton_blit(fn_actor_t * actor)
         + (i / 2) * FN_TILE_HEIGHT) * pixelsize;
     destrect.w = FN_TILE_WIDTH * pixelsize;
     destrect.h = FN_TILE_HEIGHT * pixelsize;
-    SDL_BlitSurface(tile, NULL, target, &destrect);
+    fn_tile_blit(tile, NULL, target, &destrect);
   }
 }
 
