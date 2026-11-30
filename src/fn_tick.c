@@ -11,6 +11,7 @@
 
 /* --------------------------------------------------------------- */
 
+/* 12.5 ticks a second, the rate FreeNukum's own SDL timer used */
 #define FN_TICK_DURATION 80
 
 /* --------------------------------------------------------------- */
@@ -19,11 +20,8 @@ static Uint32 next_tick = 0;
 
 /* --------------------------------------------------------------- */
 
-int fn_tick_pending(void)
+int fn_tick_due(void)
 {
-  if (SDL_PollEvent(NULL)) {
-    return 1;
-  }
   if (next_tick == 0) {
     return 0;
   }

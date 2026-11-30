@@ -104,21 +104,6 @@ static void fn_game_end_sequence(fn_environment_t * env)
 
 /* --------------------------------------------------------------- */
 
-Uint32 fn_game_timer_triggered(
-    Uint32 interval,
-    void * param)
-{
-  SDL_Event event;
-  event.type = SDL_USEREVENT;
-  event.user.code = fn_event_timer;
-  event.user.data1 = 0;
-  event.user.data2 = 0;
-  SDL_PushEvent(&event);
-  return interval;
-}
-
-/* --------------------------------------------------------------- */
-
 void fn_game_start(
     fn_environment_t * env)
 {
@@ -233,7 +218,6 @@ int fn_game_start_in_level(
   fn_hero_t * hero = fn_environment_get_hero(env);
 
   SDL_Surface * backdrop = NULL;;
-  SDL_TimerID tick = 0;
   int backdropnumber = 0;
 
   switch(levelnumber) {
@@ -351,8 +335,6 @@ int fn_game_start_in_level(
    * hero the moment the level appears */
   while (SDL_PollEvent(&event));
 
-  tick = SDL_AddTimer(80, fn_game_timer_triggered, 0);
-
   {
     /* make the first frame appear */
     SDL_Event event;
@@ -374,11 +356,20 @@ int fn_game_start_in_level(
   while (fn_level_keep_on_playing(lv))
   {
     if (doupdate) {
-      /* frameskip: when the next tick is already due (or input is
-       * waiting), run the logic first and draw once we caught up,
-       * so the game keeps real-time speed on slow machines. Never
-       * skip more than 3 in a row. */
-      if (!updateWholeScreen && drawskips < 3 && fn_tick_pending()) {
+      /* anything already queued (input, or the hero-moved event a
+       * tick has just pushed, which sets the camera) is handled
+       * before drawing, so the frame shows the latest state.
+       *
+       * frameskip: when the next tick is already due, run the logic
+       * first and draw once we caught up, so the game keeps
+       * real-time speed on slow machines. Never skip more than 3
+       * ticks in a row. Only due ticks count towards that: when
+       * queued events counted too, the hero-moved event after every
+       * walking tick used one up, and a plain ST scrolling the
+       * level fell behind and ran at under 90% speed. */
+      if (!updateWholeScreen && SDL_PollEvent(NULL)) {
+        /* handle the event first */
+      } else if (!updateWholeScreen && drawskips < 3 && fn_tick_due()) {
         drawskips++;
 #ifdef FN_ATARI_PROFILE
         fn_prof[4]++;
@@ -766,7 +757,6 @@ cleanup:
     returnvalue = lv->levelpassed;
     fn_level_free(lv);
   }
-  SDL_RemoveTimer(tick);
 
   fn_heap_report("level released");
 

@@ -16,7 +16,9 @@
  * every FN_TICK_DURATION milliseconds while waiting.
  *
  * Replacement for SDL_WaitEvent in loops that used to rely on
- * SDL_AddTimer, which never fires on plain TOS (no timer thread).
+ * SDL_AddTimer. This is the only tick source: a loop must not also
+ * run an SDL_AddTimer pushing fn_event_timer, or both fire and the
+ * game runs at up to twice its speed.
  *
  * @param event  Where the event gets stored.
  *
@@ -26,13 +28,15 @@
 int fn_wait_event_tick(SDL_Event * event);
 
 /**
- * Check whether work is already waiting: an event is queued or the
- * next timer tick is due. Lets render loops skip drawing frames
- * while the game logic is behind (frameskip) so the game keeps
- * real-time speed on slow machines.
+ * Check whether the next timer tick is already due. Lets render
+ * loops skip drawing frames while the game logic is behind
+ * (frameskip) so the game keeps real-time speed on slow machines.
+ * Queued events are not counted: check SDL_PollEvent(NULL) for
+ * those.
  *
- * @return 1 if fn_wait_event_tick would return without waiting.
+ * @return 1 if fn_wait_event_tick would hand out a tick without
+ *         waiting.
  */
-int fn_tick_pending(void);
+int fn_tick_due(void);
 
 #endif /* FN_TICK_H */

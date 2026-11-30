@@ -99,21 +99,6 @@ void fn_menu_free(fn_menu_t * menu)
 
 /* --------------------------------------------------------------- */
 
-Uint32 fn_menu_timer_triggered(
-    Uint32 interval,
-    void * param)
-{
-  SDL_Event event;
-  event.type = SDL_USEREVENT;
-  event.user.code = fn_event_timer;
-  event.user.data1 = 0;
-  event.user.data2 = 0;
-  SDL_PushEvent(&event);
-  return interval;
-}
-
-/* --------------------------------------------------------------- */
-
 char fn_menu_get_choice(fn_menu_t * menu,
     fn_environment_t * env)
 {
@@ -170,9 +155,6 @@ char fn_menu_get_choice(fn_menu_t * menu,
 
   SDL_EnableKeyRepeat(
       SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL);
-
-  SDL_TimerID tick = 0;
-  tick = SDL_AddTimer(80, fn_menu_timer_triggered, 0);
 
   Uint8 pixelsize = fn_environment_get_pixelsize(env);
 
@@ -360,7 +342,6 @@ char fn_menu_get_choice(fn_menu_t * menu,
   }
 
   SDL_EnableKeyRepeat(0, 0);
-  SDL_RemoveTimer(tick);
   SDL_FreeSurface(target);
   SDL_FreeSurface(box);
 
